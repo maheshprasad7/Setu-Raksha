@@ -1,17 +1,11 @@
 import React, { useState, useRef } from 'react';
 import Head from 'next/head';
-import { ShieldStatus, SeverityBadge, TimelineItem, EmptyState, LockBanner } from '../components/family-shield/UI';
-import { ThreatSimulator } from '../components/family-shield/ThreatSimulator';
+import { ShieldStatus, EmptyState, EmergencyProtectionPanel, SecurityInsights, GuardianCard } from '../components/family-shield/UI';
+import { SecurityActivityFeed } from '../components/family-shield/SecurityActivityFeed';
+import { GuardianDrawer } from '../components/family-shield/GuardianDrawer';
+import { RecoverySteps } from '../components/family-shield/RecoverySteps';
 import { AddContactModal, GuardianNotificationModal } from '../components/family-shield/Modals';
-import { Users, Plus, ShieldCheck, Lock, ShieldOff, AlertTriangle, CheckCircle2 } from 'lucide-react';
-
-const THREAT_CONFIG = {
-  'SIM Swap Attempt':               { severity: 'CRITICAL', message: 'Your phone number has been ported to a new SIM card without authorization.' },
-  'Unknown Device Login':           { severity: 'HIGH',     message: 'A new login attempt was detected from an unknown device in Delhi.' },
-  'Suspicious UPI Registration':    { severity: 'CRITICAL', message: 'A new UPI ID was linked to your HDFC bank account from a new device.' },
-  'Multiple OTP Requests':          { severity: 'MEDIUM',   message: 'Multiple OTPs were requested for your Aadhaar authentication within 5 minutes.' },
-  'Fraudulent Transaction Attempt': { severity: 'HIGH',     message: 'An unusually large transaction of ₹50,000 was attempted on your linked debit card.' },
-};
+import { Users, Plus, ShieldCheck, Lock, Bell, Activity } from 'lucide-react';
 
 export default function FamilyShield() {
   const [contacts, setContacts] = useState([]);
@@ -20,14 +14,14 @@ export default function FamilyShield() {
   const [isLocked, setIsLocked] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [guardianModal, setGuardianModal] = useState(null);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [selectedGuardian, setSelectedGuardian] = useState(null);
+  const [activityEvents, setActivityEvents] = useState([]);
   const logIdRef = useRef(1);
 
   /* ─── Helpers ─── */
   const addLog = (action, details) => {
     const id = logIdRef.current++;
     setLogs(prev => [{ id, action, details, created_at: new Date().toISOString(), isNew: true }, ...prev]);
-    // Remove "isNew" flag after animation
     setTimeout(() => {
       setLogs(prev => prev.map(l => l.id === id ? { ...l, isNew: false } : l));
     }, 800);
@@ -35,8 +29,20 @@ export default function FamilyShield() {
 
   /* ─── Contact CRUD ─── */
   const handleAddContact = (data) => {
-    setContacts(prev => [{ id: Date.now(), ...data }, ...prev]);
-    addLog('CONTACT_ADDED', `Added guardian: ${data.name} (${data.relation})`);
+    const newContact = { id: Date.now(), ...data };
+    setContacts(prev => [newContact, ...prev]);
+    addLog('GUARDIAN_ADDED', `Added ${data.trustLevel}: ${data.name} (${data.relation})`);
+    // Add to activity feed
+    setActivityEvents(prev => [{
+      id: Date.now(),
+      title: 'New trusted guardian added',
+      description: `${data.name} was added as ${data.trustLevel}.`,
+      severity: 'INFO',
+      status: 'Completed',
+      icon: Users,
+      timestamp: new Date().toISOString(),
+      details: { guardian: data.name, relation: data.relation, trustLevel: data.trustLevel },
+    }, ...prev]);
     setIsAddModalOpen(false);
   };
 
@@ -44,65 +50,46 @@ export default function FamilyShield() {
     const c = contacts.find(x => x.id === id);
     if (c) {
       setContacts(prev => prev.filter(x => x.id !== id));
-      addLog('CONTACT_REMOVED', `Removed guardian: ${c.name}`);
+      addLog('GUARDIAN_REMOVED', `Removed guardian: ${c.name}`);
     }
   };
 
-  /* ─── Lock / Unlock Identity ─── */
-  const lockIdentity = () => {
+  /* ─── Emergency Protection ─── */
+  const activateProtection = () => {
     setIsLocked(true);
-    addLog('IDENTITY_LOCKED', 'Emergency identity protection activated. All high-risk actions blocked.');
-  };
-
-  const unlockIdentity = () => {
-    setIsLocked(false);
-    addLog('IDENTITY_UNLOCKED', 'Identity protection deactivated. Normal operations resumed.');
-  };
-
-  /* ─── Threat Simulation Flow ─── */
-  const handleSimulate = async (scenario) => {
-    const config = THREAT_CONFIG[scenario] || { severity: 'LOW', message: 'Minor anomalous behavior detected.' };
-    setIsProcessing(true);
-
-    // Step 1: Alert created
-    const alertId = Date.now();
-    setAlerts(prev => [{ id: alertId, alert_type: scenario, severity: config.severity, message: config.message, status: 'ACTIVE' }, ...prev]);
-    addLog('THREAT_DETECTED', `⚠ ${scenario} detected — Severity: ${config.severity}`);
-
-    // Step 2: For HIGH/CRITICAL, open guardian modal after a delay
-    if ((config.severity === 'HIGH' || config.severity === 'CRITICAL') && contacts.length > 0) {
-      const contact = contacts[Math.floor(Math.random() * contacts.length)];
-
-      await new Promise(r => setTimeout(r, 800));
-      addLog('GUARDIAN_NOTIFIED', `Notification sent to ${contact.name} (${contact.relation})`);
-
-      await new Promise(r => setTimeout(r, 400));
-      setGuardianModal({
-        request_type: scenario,
-        severity: config.severity,
-        message: config.message,
-        contact_name: contact.name,
-        contact_relation: contact.relation,
-      });
+    addLog('PROTECTION_ACTIVATED', 'Emergency identity protection activated. All high-risk actions restricted.');
+    setActivityEvents(prev => [{
+      id: Date.now(),
+      title: 'Emergency protection activated',
+      description: 'Identity protection mode was manually activated. High-risk actions are now restricted.',
+      severity: 'HIGH',
+      status: 'Active',
+      icon: Lock,
+      timestamp: new Date().toISOString(),
+      details: { trigger: 'Manual activation', status: 'All high-risk actions blocked' },
+    }, ...prev]);
+    // Notify guardians
+    if (contacts.length > 0) {
+      const primary = contacts.find(c => c.trustLevel === 'Primary Guardian') || contacts[0];
+      addLog('GUARDIAN_NOTIFIED', `Emergency notification sent to ${primary.name}`);
     }
-    setIsProcessing(false);
   };
 
-  /* ─── Guardian Response ─── */
+  const deactivateProtection = () => {
+    setIsLocked(false);
+    addLog('PROTECTION_DEACTIVATED', 'Emergency protection deactivated. Normal operations resumed.');
+  };
+
+  /* ─── Guardian Notification Response ─── */
   const handleGuardianRespond = (status) => {
     const gm = guardianModal;
     setGuardianModal(null);
-
     if (status === 'REJECTED') {
-      addLog('VERIFICATION_REJECTED', `Guardian ${gm.contact_name} rejected the activity — ${gm.request_type}`);
-      setTimeout(() => {
-        lockIdentity();
-      }, 300);
+      addLog('ALERT_REJECTED', `Guardian ${gm.contact_name} flagged suspicious activity — ${gm.request_type}`);
+      setTimeout(() => activateProtection(), 300);
     } else {
-      addLog('VERIFICATION_APPROVED', `Guardian ${gm.contact_name} approved the activity — ${gm.request_type}`);
-      // Resolve the alert
+      addLog('ALERT_ACKNOWLEDGED', `Activity acknowledged — ${gm.request_type}. Guardian ${gm.contact_name} notified.`);
       setAlerts(prev => prev.map(a => a.alert_type === gm.request_type && a.status === 'ACTIVE' ? { ...a, status: 'RESOLVED' } : a));
-      addLog('ALERT_RESOLVED', `${gm.request_type} alert resolved after guardian approval.`);
     }
   };
 
@@ -132,23 +119,23 @@ export default function FamilyShield() {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-wide">Trusted Family Shield</h1>
-              <p className="text-[11px] text-gray-500 font-medium">Guardian Verification & Fraud Protection</p>
+              <p className="text-[11px] text-gray-500 font-medium">Guardian Awareness & Identity Protection</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
             {!isLocked ? (
               <button
-                onClick={lockIdentity}
+                onClick={activateProtection}
                 className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#FF4D4D]/20 text-[#FF4D4D] text-xs font-bold hover:bg-[#FF4D4D]/10 hover:border-[#FF4D4D]/40 transition-all"
               >
-                <Lock className="w-3.5 h-3.5" /> Lock Identity
+                <Lock className="w-3.5 h-3.5" /> Emergency Protect
               </button>
             ) : (
               <button
-                onClick={unlockIdentity}
+                onClick={deactivateProtection}
                 className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#22C55E]/20 text-[#22C55E] text-xs font-bold hover:bg-[#22C55E]/10 transition-all"
               >
-                <ShieldCheck className="w-3.5 h-3.5" /> Unlock
+                <ShieldCheck className="w-3.5 h-3.5" /> Deactivate
               </button>
             )}
             <button
@@ -160,15 +147,20 @@ export default function FamilyShield() {
           </div>
         </div>
 
-        {/* ═══ Lock Banner ═══ */}
-        <LockBanner isLocked={isLocked} onToggle={unlockIdentity} />
+        {/* ═══ Emergency Protection Panel ═══ */}
+        <EmergencyProtectionPanel isLocked={isLocked} onToggle={deactivateProtection} guardianCount={contacts.length} />
 
-        {/* ═══ Protection Status ═══ */}
-        <ShieldStatus contactsCount={contacts.length} alertsCount={activeAlerts.length} isLocked={isLocked} />
-
-        {/* ═══ Contacts + Simulator ═══ */}
+        {/* ═══ Protection Status + Security Insights ═══ */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Protected Contacts */}
+          <div className="lg:col-span-2">
+            <ShieldStatus contactsCount={contacts.length} alertsCount={activeAlerts.length} isLocked={isLocked} />
+          </div>
+          <SecurityInsights guardianCount={contacts.length} lastVerification="3 days ago" isLocked={isLocked} />
+        </div>
+
+        {/* ═══ Guardians + Security Activity ═══ */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Protected Guardians */}
           <div className="lg:col-span-2 bg-[#121A2B] rounded-2xl p-5 border border-white/5">
             <h3 className="text-gray-400 font-medium text-xs tracking-widest uppercase mb-4 flex items-center gap-2">
               <Users className="w-4 h-4 text-[#00D1FF]" /> Protected Guardians
@@ -176,103 +168,42 @@ export default function FamilyShield() {
             {contacts.length === 0 ? (
               <EmptyState
                 icon={Users}
-                title="No trusted guardians added yet"
-                subtitle="Add a family member or trusted contact to enable guardian-assisted fraud protection."
+                title="Protect your identity with a trusted guardian"
+                subtitle="Add a family member or trusted contact to receive security notifications and help protect your digital identity."
+                actionLabel="Add Your First Guardian"
+                onAction={() => setIsAddModalOpen(true)}
               />
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {contacts.map(c => (
-                  <div key={c.id} className="bg-[#0B1020] p-4 rounded-xl border border-white/5 flex items-center gap-3 group hover:border-[#00D1FF]/15 transition-all duration-300">
-                    <div className="w-10 h-10 rounded-full bg-[#00D1FF]/10 border border-[#00D1FF]/15 flex items-center justify-center text-[#00D1FF] font-bold text-xs">
-                      {c.name.substring(0, 2).toUpperCase()}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold text-white truncate">{c.name}</p>
-                      <p className="text-[10px] text-[#00D1FF]/70 uppercase tracking-wider">{c.relation}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#22C55E] shadow-[0_0_6px_rgba(34,197,94,0.4)]" />
-                      <button
-                        onClick={() => handleRemoveContact(c.id)}
-                        className="text-gray-600 hover:text-[#FF4D4D] transition-colors text-[10px] uppercase tracking-wider font-bold opacity-0 group-hover:opacity-100"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
+                  <GuardianCard
+                    key={c.id}
+                    contact={c}
+                    onClick={setSelectedGuardian}
+                    onRemove={handleRemoveContact}
+                  />
                 ))}
               </div>
             )}
           </div>
 
-          {/* Threat Simulator */}
-          <ThreatSimulator onSimulate={handleSimulate} disabled={isProcessing || isLocked} />
+          {/* Recent Security Activity */}
+          <SecurityActivityFeed additionalEvents={activityEvents} />
         </div>
 
-        {/* ═══ Alerts + Security Timeline ═══ */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Active Alerts */}
-          <div className="bg-[#121A2B] rounded-2xl p-5 border border-white/5 max-h-[420px] overflow-y-auto custom-scrollbar">
-            <h3 className="text-gray-400 font-medium text-xs tracking-widest uppercase mb-4 sticky top-0 bg-[#121A2B] pb-2 z-10 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-[#FFB547]" /> Active Alerts
-            </h3>
-            {alerts.length === 0 ? (
-              <EmptyState
-                icon={CheckCircle2}
-                title="Your identity is currently secure"
-                subtitle="No suspicious activity detected. Use the Threat Simulator to test guardian workflows."
-              />
-            ) : (
-              <div className="space-y-3">
-                {alerts.map(alert => (
-                  <div
-                    key={alert.id}
-                    className={`bg-[#0B1020] p-4 rounded-xl border-l-[3px] border border-white/5 transition-all duration-500 animate-slideIn ${
-                      alert.status === 'RESOLVED' ? 'opacity-50' : ''
-                    }`}
-                    style={{
-                      borderLeftColor: alert.severity === 'CRITICAL' ? '#FF4D4D' : alert.severity === 'HIGH' ? '#f97316' : alert.severity === 'MEDIUM' ? '#FFB547' : '#22C55E'
-                    }}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-bold text-white">{alert.alert_type}</span>
-                      <div className="flex items-center gap-2">
-                        {alert.status === 'RESOLVED' && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#22C55E]/10 text-[#22C55E] font-bold tracking-wider">RESOLVED</span>
-                        )}
-                        <SeverityBadge severity={alert.severity} />
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-gray-400 leading-relaxed">{alert.message}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Security Timeline */}
-          <div className="bg-[#121A2B] rounded-2xl p-5 border border-white/5 max-h-[420px] overflow-y-auto custom-scrollbar">
-            <h3 className="text-gray-400 font-medium text-xs tracking-widest uppercase mb-4 sticky top-0 bg-[#121A2B] pb-2 z-10 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#00D1FF]" /> Security Timeline
-            </h3>
-            {logs.length === 0 ? (
-              <EmptyState
-                icon={ShieldCheck}
-                title="No activity recorded"
-                subtitle="Security events and guardian actions will appear here in real time."
-              />
-            ) : (
-              <div className="pl-1">
-                {logs.map(log => <TimelineItem key={log.id} log={log} isNew={log.isNew} />)}
-              </div>
-            )}
-          </div>
-        </div>
+        {/* ═══ Recovery Steps ═══ */}
+        <RecoverySteps />
       </div>
 
-      {/* ═══ Modals ═══ */}
+      {/* ═══ Modals & Drawer ═══ */}
       <AddContactModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onAdd={handleAddContact} />
       <GuardianNotificationModal data={guardianModal} onRespond={handleGuardianRespond} />
+      <GuardianDrawer
+        contact={selectedGuardian}
+        isOpen={!!selectedGuardian}
+        onClose={() => setSelectedGuardian(null)}
+        onRemove={handleRemoveContact}
+      />
 
       {/* ═══ Global Styles ═══ */}
       <style jsx global>{`
@@ -298,6 +229,18 @@ export default function FamilyShield() {
           to   { opacity: 1; transform: scale(1); }
         }
         .animate-fadeIn { animation: fadeIn 0.25s ease-out; }
+
+        @keyframes drawerIn {
+          from { opacity: 0; transform: translateX(100%); }
+          to   { opacity: 1; transform: translateX(0); }
+        }
+        @media (max-width: 639px) {
+          @keyframes drawerIn {
+            from { opacity: 0; transform: translateY(100%); }
+            to   { opacity: 1; transform: translateY(0); }
+          }
+        }
+        .animate-drawerIn { animation: drawerIn 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
       `}</style>
     </div>
   );
